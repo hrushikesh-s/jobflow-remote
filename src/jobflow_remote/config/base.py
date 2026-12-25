@@ -142,7 +142,8 @@ class BatchConfig(BaseModel):
     )
     max_wait: float | None = Field(
         60,
-        description="Maximum time to wait before stopping if no new jobs are available to run (seconds)",
+        description="Maximum time to wait before stopping if no new jobs are available to run (seconds). "
+        "With parallel_jobs, only the time when none of the processes is running a job is counted.",
     )
     max_time: float | None = Field(
         None,

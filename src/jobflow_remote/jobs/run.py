@@ -204,8 +204,11 @@ def run_batch_jobs(
                 p.start()
                 time.sleep(0.5)
 
-            for p in processes:
-                p.join()
+            # is_alive joins the dead processes. Otherwise the other processes would
+            # still see them as running.
+            while processes:
+                time.sleep(1)
+                processes = [p for p in processes if p.is_alive()]
     dumpfn(
         {
             "start_time": start_time,
@@ -233,7 +236,7 @@ def run_single_batch_jobs(
     if not batch_manager:
         batch_manager = LocalBatchManager(files_dir=files_dir, batch_uid=batch_uid)
 
-    if parallel_ids:
+    if parallel_ids is not None:
         parallel_ids[os.getpid()] = False
 
     t0 = time.time()
@@ -246,25 +249,10 @@ def run_single_batch_jobs(
             return
 
         if max_wait and wait > max_wait:
-            # if many jobs run in parallel do not shut down here, unless all
-            # the other jobs are also stopped
-            if parallel_ids:
-                for pid, pid_is_running in parallel_ids.items():
-                    if pid_is_running:
-                        try:
-                            os.kill(pid, 0)  # throws OSError if the process is dead
-                        except OSError:  # means this process is dead!
-                            parallel_ids[pid] = False
-                if not any(parallel_ids.values()):
-                    logger.info(
-                        f"No jobs available for more than {max_wait} seconds and all other jobs are stopped. Stopping."
-                    )
-                    return
-            else:
-                logger.info(
-                    f"No jobs available for more than {max_wait} seconds. Stopping."
-                )
-                return
+            logger.info(
+                f"No jobs available for more than {max_wait} seconds. Stopping."
+            )
+            return
 
         if max_jobs and count >= max_jobs:
             logger.info(f"Maximum number of jobs reached ({max_jobs}). Stopping.")
@@ -274,6 +262,17 @@ def run_single_batch_jobs(
         if not job_str:
             time.sleep(sleep_time)
             wait += sleep_time
+            # if many jobs run in parallel, count the wait only when none of the
+            # other processes is running a job
+            if parallel_ids:
+                for pid, pid_is_running in parallel_ids.items():
+                    if pid_is_running:
+                        try:
+                            os.kill(pid, 0)  # throws OSError if the process is dead
+                        except OSError:  # means this process is dead!
+                            parallel_ids[pid] = False
+                if any(parallel_ids.values()):
+                    wait = 0.0
         else:
             wait = 0.0
             count += 1
